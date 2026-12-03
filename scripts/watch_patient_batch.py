@@ -4,24 +4,17 @@
 The dashboard is read-only: it reconstructs progress from result artifacts, the
 PortPy data directory, and (when available) the process list.
 
-DESIGNED AROUND THE WAYS THIS DISPLAY HAS FAILED BEFORE
--------------------------------------------------------
-1. `ps` is blocked in some sandboxes. Every stage is therefore inferable from
-   artifacts alone; the process list is an enhancement, never a requirement.
-2. Hardcoded column widths truncated real values ("Patient 15" rendered as
-   "Patient 1"). Widths are now measured from the content being printed.
-3. Producers rewrite JSON while the tracker reads it, so a read returns None for
-   one tick. Cells used to blank out and counters appeared to run backwards.
-   Every value is now sticky: the last good reading is kept and marked stale
-   rather than replaced with an empty one.
-4. A fixed "is it alive" timeout mislabelled slow patients as paused, because a
-   single GA generation can take longer than the timeout. Liveness is now judged
-   against each patient's own observed generation cadence.
-5. Sizing the data directory walks tens of thousands of files. Doing that every
-   refresh made the loop lag behind its own interval, so it is throttled and
-   cached independently of the refresh rate.
-6. Clearing the whole screen each tick flickered and fought with terminal
-   scrollback. Redraw now homes the cursor and clears each line in place.
+Design notes:
+1. Every stage is inferable from artifacts alone, since `ps` is blocked in some
+   sandboxes; the process list is optional.
+2. Column widths are measured from the content, so values are never truncated.
+3. Producers rewrite JSON while the tracker reads it, so values are sticky: the
+   last good reading is kept and marked stale.
+4. Liveness is judged against each patient's observed generation cadence, since a
+   single GA generation can outlast a fixed timeout.
+5. Sizing the data directory is throttled and cached independently of the
+   refresh rate.
+6. Redraw homes the cursor and clears each line in place to avoid flicker.
 """
 
 from __future__ import annotations
@@ -227,7 +220,7 @@ class PatientTracker:
         self.pdf_path = results / "figures" / f"{patient}_DVH_clinical_metrics.pdf"
         self.data_dir = DATA_ROOT / patient
 
-        # Sticky values: a failed read never erases what we already saw.
+        # Sticky values: a failed read keeps the last good value.
         self.ga = None
         self.generation = 0
         self.gens = 40

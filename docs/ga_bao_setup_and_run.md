@@ -12,7 +12,7 @@ run the genetic-algorithm experiment afterward. Companion to `ga_bao_walkthrough
 - **VS Code** — https://code.visualstudio.com/ , plus its **Python** and **Jupyter** extensions.
 - **Conda** — Miniforge (lightweight, recommended: https://github.com/conda-forge/miniforge) or Anaconda.
 
-> ⚠️ **Do NOT use the system Python** (especially 3.13/3.14) — the scientific libraries often
+> **Do NOT use the system Python** (especially 3.13/3.14) — the scientific libraries often
 > won't build on it. We pin Python 3.11 in a conda environment to avoid that.
 
 ## 2. Create the conda environment (Python 3.11)

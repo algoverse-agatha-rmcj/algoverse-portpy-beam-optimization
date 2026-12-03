@@ -4,7 +4,7 @@ This walks you from a **fresh machine** to a **working PortPy environment** wher
 run the example notebooks (starting with `examples/1_basic_tutorial.ipynb`) in VS Code,
 with the MOSEK solver and a downloaded patient dataset.
 
-It bakes in the **traps we already hit and solved**, so you don't lose a day to them:
+Known setup issues and how this guide handles them:
 - Modern Python (3.13/3.14) **breaks** the scientific stack → we pin **Python 3.11** in a conda env.
 - PortPy's `master` branch **crashes on Python 3.11** → we pin the PortPy clone to tag **`v1.1.4`**.
 - The HuggingFace data CDN **resets connections under load** on many networks → we download with a **single-connection retry** helper.
@@ -37,7 +37,7 @@ There are **two separate git repos**, kept side-by-side in one parent folder:
 - **`data/`** is a sibling of both, so both the notebooks (`../../data`) and the download
   script resolve to the same place — and neither repo tracks the gigabytes.
 
-> 🔑 **Keep both repos in the SAME parent folder** (the `<some-folder>` above). The data
+> **Keep both repos in the SAME parent folder** (the `<some-folder>` above). The data
 > paths depend on it.
 
 A conda env named **`portpy`** (Python 3.11) ties it together, with a MOSEK license at
@@ -53,7 +53,7 @@ A conda env named **`portpy`** (Python 3.11) ties it together, with a MOSEK lice
 | **VS Code** | https://code.visualstudio.com/ — plus the **Python** and **Jupyter** extensions (see step 4) |
 | **Conda** | **Miniforge** (recommended, lightweight): https://github.com/conda-forge/miniforge — or Anaconda if you already have it |
 
-> ⚠️ **Do NOT use your system Python** (especially 3.13/3.14). NumPy/SciPy/CVXPy/MOSEK
+> **Do NOT use your system Python** (especially 3.13/3.14). NumPy/SciPy/CVXPy/MOSEK
 > often have no prebuilt wheels for the newest Python and will fail to build on Windows.
 > We use a conda env pinned to 3.11 to avoid this entirely.
 
@@ -82,7 +82,7 @@ pip install "numpy==2.4.6"      # re-pin: patchify tries to downgrade numpy, whi
 
 - `portpy[mosek,data]` = PortPy core (NumPy/SciPy/CVXPy/Matplotlib/pandas/h5py) **+ MOSEK + the HuggingFace downloader (`huggingface_hub`) + pydicom**.
 - We deliberately **avoid `portpy[all]`** — it pulls the full PyTorch/deep-learning stack (~2+ GB) that the BAO work doesn't need. (Only add it if you plan to run the AI dose-prediction notebooks.)
-- **`patchify`** is required to down-sample the influence matrix used by the GA; it isn't in `[mosek,data]`. ⚠️ Installing it downgrades numpy to <2, which breaks cvxpy — so we immediately re-pin `numpy==2.4.6` (patchify still works fine with numpy 2). pip may print a harmless dependency-conflict warning; ignore it.
+- **`patchify`** is required to down-sample the influence matrix used by the GA; it isn't in `[mosek,data]`. Installing it downgrades numpy to <2, which breaks cvxpy — so we immediately re-pin `numpy==2.4.6` (patchify still works fine with numpy 2). pip may print a harmless dependency-conflict warning; ignore it.
 - `jupyter ipykernel` = needed to run notebooks and register the kernel (step 4).
 
 Sanity check:

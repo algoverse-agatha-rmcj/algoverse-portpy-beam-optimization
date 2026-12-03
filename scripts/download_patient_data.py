@@ -29,14 +29,14 @@ import time
 from pathlib import Path
 
 # Force the classic HTTP transport (not the Xet chunk protocol). Combined with
-# max_workers=1 below, this is the combination proven to get past the resets.
+# max_workers=1 below, this avoids connection resets from the Hugging Face CDN.
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 os.environ.setdefault("HF_XET_DISABLE", "1")
 
 # This file lives at <repo>/scripts/download_patient_data.py, so:
 #   parents[0] = <repo>/scripts
 #   parents[1] = <repo>
-#   parents[2] = <repo_parent>   <-- we download here; data lands in <repo_parent>/data
+#   parents[2] = <repo_parent>   (data lands in <repo_parent>/data)
 REPO_PARENT = Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -76,12 +76,9 @@ def main() -> None:
                     planner_path = dest / patient / "PlannerBeams.json"
                     planner = json.loads(planner_path.read_text())["IDs"]
                     dropped = excluded_ids(angles)
-                    # The GA pool excludes 180 deg, but the clinician's plan is the
-                    # BASELINE and clinical_compare.py solves PlannerBeams.json
-                    # unmodified. Subtracting `dropped` here left a clinician beam at
-                    # 180 deg required-but-never-downloaded: Lung_Patient_30 died in
-                    # clinical_compare 42 min in, and 31 and 32 carry the same beam.
-                    # Never apply the GA's search-space exclusion to the baseline plan.
+                    # The GA pool excludes 180 deg, but clinical_compare.py solves
+                    # PlannerBeams.json unmodified, so every clinician beam is
+                    # downloaded, including one at 180 deg (Lung_Patients 30-32).
                     planner_ids = set(map(int, planner))
                     comparison_beams = sorted(set(ga_beams) | planner_ids)
                     pp.download_portpy_data(
@@ -101,11 +98,11 @@ def main() -> None:
                         patient,
                         out=str(REPO_PARENT),
                         beam_mode=args.beam_mode,
-                        max_workers=1,           # <-- the critical setting
+                        max_workers=1,           # avoids CDN connection resets
                     )
                 print(f"  DONE: {patient}\n")
                 break
-            except Exception as e:  # noqa: BLE001 - we want to retry on anything
+            except Exception as e:  # noqa: BLE001 - retry on any failure
                 first_line = str(e).splitlines()[0][:150] if str(e) else ""
                 print(f"  attempt {attempt}/{args.max_attempts} failed: "
                       f"{type(e).__name__}: {first_line}")
