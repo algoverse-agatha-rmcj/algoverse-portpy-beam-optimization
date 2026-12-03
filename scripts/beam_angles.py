@@ -1,24 +1,19 @@
 #!/usr/bin/env python3
 """Resolve PortPy beam IDs to real gantry angles.
 
-WHY THIS EXISTS
----------------
-The pipeline used to assume `beam_id * 5 == gantry_angle`, and built the candidate
-pool as `range(0, 72, 3)` with beam 36 removed as "180 degrees". That assumption
-holds for Lung_Patient_2 through Lung_Patient_10 and is FALSE from
-Lung_Patient_11 onward: those patients store the clinician's beams first and the
-angle grid after them, so the IDs no longer encode the angle at all.
+Beam IDs do not reliably encode the gantry angle. `beam_id * 5 == gantry_angle`
+holds for Lung_Patient_2 through Lung_Patient_10 but not from Lung_Patient_11
+onward: those patients store the clinician's beams first and the angle grid after
+them.
 
     Lung_Patient_3   beam 9 -> 45 deg,  beam 36 -> 180 deg   (id * 5 holds)
     Lung_Patient_15  beam 9 -> 10 deg,  beam 36 -> 145 deg
     Lung_Patient_16  beam 9 -> 245 deg, beam 36 -> 0 deg
 
-Running the old code on those patients silently searched a pool that was not the
-intended 15-degree grid, failed to exclude the 180-degree beam it meant to
-exclude, and reported wrong angles in every README and figure. Nothing raised an
-error. So every angle decision now goes through this module, which reads each
-beam's actual `gantry_angle` from its MetaData.json instead of doing arithmetic
-on the ID.
+ID arithmetic on those patients would select a pool that is not the 15-degree
+grid and would miss the 180-degree beam, without raising an error. Every angle
+decision therefore goes through this module, which reads each beam's
+`gantry_angle` from its MetaData.json.
 """
 from __future__ import annotations
 
@@ -70,10 +65,8 @@ def fetch_angle_map(patient: str, data_dir, token=None) -> dict[int, float]:
     from huggingface_hub import snapshot_download
 
     out = Path(data_dir).parent
-    # A dropped connection here used to abort the whole batch. The metadata fetch is
-    # the first network call for each patient, so a blip between two patients killed
-    # every remaining hour of work even though the run was otherwise healthy.
-    # download_patient_data.py already retries its bulk download; this did not.
+    # The metadata fetch is each patient's first network call, so retry it rather
+    # than let a transient outage abort the rest of a batch.
     last = None
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:

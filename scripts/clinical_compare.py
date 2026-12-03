@@ -67,9 +67,8 @@ def solve_set(data_dir, patient, beams, downsample):
 
     opt = pp.Optimization(plan, opt_params=opt_params, clinical_criteria=cc)
     opt.create_cvxpy_problem()
-    # Everything above is setup — loading the patient, building the influence matrix and,
-    # when asked, down-sampling it. Timing it together with the solve made the down-sampled
-    # variant pay for its own down-sampling and hid the speedup entirely; bracket MOSEK alone.
+    # Everything above is setup: loading the patient, building the influence matrix and,
+    # when asked, down-sampling it. Solve time brackets the MOSEK call alone.
     setup_s = time.perf_counter() - setup_t0
     solve_t0 = time.perf_counter()
     sol, prob = opt.solve(solver="MOSEK", verbose=False, return_cvxpy_prob=True)

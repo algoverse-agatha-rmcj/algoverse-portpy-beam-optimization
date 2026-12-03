@@ -10,8 +10,7 @@ from scripts import watch_patient_batch as watcher
 
 class ComparisonProgressTests(unittest.TestCase):
     def test_counts_a_differently_named_ga_plan(self):
-        # Lung_Patient_2 stores its GA plan as "GA_B_no180"; matching a literal
-        # "GA" reported a finished comparison as half done.
+        # Lung_Patient_2 stores its GA plan as "GA_B_no180", not a literal "GA".
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "compare.json"
             path.write_text(json.dumps({"expert": {}, "GA_B_no180": {}}))
@@ -40,7 +39,7 @@ class PaddingTests(unittest.TestCase):
         self.assertEqual(watcher.visible_width(colored), 11)
 
     def test_long_values_are_never_silently_cut(self):
-        # The old table used fixed widths and rendered "Patient 15" as "Patient 1".
+        # Fixed widths would render "Patient 15" as "Patient 1".
         self.assertEqual(watcher.pad("Patient 202", 4), "Patient 202")
 
 
@@ -100,7 +99,7 @@ class StickyValueTests(unittest.TestCase):
         self.assertEqual(tracker.refresh()["generation"], 12)
 
     def test_generation_falls_back_to_history_length(self):
-        # History entries without a "gen" key used to leave the counter at zero.
+        # History entries without a "gen" key must not leave the counter at zero.
         self.ga_path.write_text(json.dumps({
             "patient": self.patient, "gens": 40,
             "history": [{}, {}, {}],
@@ -135,8 +134,8 @@ class StageInferenceTests(unittest.TestCase):
         self.assertEqual(stage, "Download paused")
 
     def test_metadata_only_directory_is_queued_not_downloading(self):
-        # fetch_angle_map writes metadata before any beam, which used to be
-        # rendered as an active download.
+        # fetch_angle_map writes metadata before any beam; that is not an active
+        # download.
         stage, _ = watcher.inferred_stage(
             self.snapshot(data_exists=True, actual=0, data_age=9999.0), None)
         self.assertEqual(stage, "Queued")

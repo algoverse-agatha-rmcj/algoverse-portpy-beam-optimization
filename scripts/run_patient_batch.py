@@ -191,12 +191,9 @@ def data_complete(patient: str) -> bool:
         return False
     planner = {int(x) for x in planner_payload["IDs"]}
     angles = fetch_angle_map(patient, DATA_ROOT)
-    # Two different sets, deliberately. The GA may only SEARCH
-    # grid_pool | (planner - dropped) -- widening that would change the protocol -- but
-    # clinical_compare.py solves the clinician's plan UNMODIFIED, so every planner beam
-    # must be present on disk, including one sitting on an excluded angle. Conflating
-    # the two is what let Lung_Patient_30 pass this check with Beam_5_Data.h5 missing
-    # and then die in clinical_compare 42 minutes later.
+    # Two different sets. The GA may only search grid_pool | (planner - dropped), but
+    # clinical_compare.py solves the clinician's plan unmodified, so every planner beam
+    # must be on disk, including one at an excluded angle.
     expected = set(grid_pool(angles)) | planner
     present = {
         int(path.name.split("_")[1])
@@ -291,8 +288,7 @@ def write_readme(patient: str, p: dict[str, Path], angles: dict[int, float]) -> 
 
     clinician = full["expert"]["beams"]
     winner = ga["best_angles"]
-    # A bundle re-run after the 2026-08-26 timing fix reports the solver alone; one carried
-    # over from before it reports the whole pipeline. Name whichever this patient has.
+    # Bundles may report solver-only or whole-pipeline time (see timing.py).
     time_label = timing_label(full["expert"], prefix="Full-resolution ")
     text = f"""# {patient} - GA vs. clinician
 
@@ -364,10 +360,8 @@ def process(patient: str, keep_data: bool) -> None:
         and p["pdf"].exists()
     )
     if not bundle_complete and not data_complete(patient):
-        # The downloader can exit 0 having fetched only part of the pool: Patient 12
-        # stopped at beam 65, reported DONE, and the GA then died on the first missing
-        # Beam_*_Data.h5 an hour into the batch. data_complete() already knows what the
-        # pool requires, so re-ask it after each attempt instead of trusting the exit code.
+        # The downloader can exit 0 having fetched only part of the pool, so check
+        # data_complete() after each attempt instead of trusting the exit code.
         for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
             run("scripts/download_patient_data.py", "--beam-mode", "ga", patient)
             if data_complete(patient):
@@ -484,12 +478,9 @@ def main() -> None:
             atomic_write_json(manifest_path, record)
             raise
         except Exception as exc:
-            # Do NOT abort the lane. One patient's upstream data defect used to kill
-            # every remaining patient behind it: Lung_Patient_30 failed 42 min in and
-            # took 31-35 with it, losing ~20 unattended hours. Record the failure and
-            # move on -- the predeclared list is unchanged, so the batch is still
-            # reported as "N predeclared, M completed, K failed" with reasons, and
-            # which patients complete no longer depends on where the first defect sits.
+            # Record the failure and continue, so one patient's data defect does not
+            # stop the rest of the batch. The predeclared list is unchanged, and the
+            # batch reports "N predeclared, M completed, K failed" with reasons.
             record["patients"][patient] = {
                 "status": "failed",
                 "updated_at_utc": utc_now(),

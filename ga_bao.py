@@ -350,9 +350,9 @@ def main():
         print(f"[pool] {len(args.pool)} beams from real gantry angles "
               f"({grid[0]:g}-{grid[-1]:g} deg, 180 excluded)")
 
-    # The planner (expert) beams must be reachable from the pool, otherwise a
-    # GA-vs-expert comparison is rigged: on Lung_Patient_2 the expert uses a 185-deg
-    # beam, which a 15-deg grid cannot represent.
+    # The planner (expert) beams must be reachable from the pool for a fair
+    # comparison: on Lung_Patient_2 the expert uses a 185-deg beam, which a 15-deg
+    # grid cannot represent.
     planner = json.loads(
         (Path(args.data_dir) / args.patient / "PlannerBeams.json").read_text())["IDs"]
     # Keep 180 degrees excluded even if a patient planner happens to use it. The

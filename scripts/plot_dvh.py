@@ -131,9 +131,8 @@ def collect(data_dir, patient, downsample, cache_path, beam_sets, protocol_finge
               f"({format_angles(ANGLES, beams)}) ===", flush=True)
         t0 = time.time()
         plan, sol, dose_1d, obj = solve_set(data_dir, patient, beams, downsample)
-        # Not every patient contours every organ: Lung_Patient_8 has no HEART, and the
-        # plot used to die on it after the GA and both comparisons had already succeeded.
-        # A missing organ is a fact about the patient, so it is skipped and recorded.
+        # Not every patient contours every organ (Lung_Patient_8 has no HEART), so a
+        # missing organ is skipped and recorded.
         present = [s for s in STRUCTS if s in plan.inf_matrix.opt_voxels_dict["name"]]
         missing = [s for s in STRUCTS if s not in present]
         if missing:
@@ -227,8 +226,8 @@ def load_criteria(path):
 def check_provenance(C, raw, criteria_path):
     """Refuse to caption curves with numbers measured on a different plan or resolution.
 
-    Jordan's correctness point from meeting 6: scoring GA angles on a down-sampled dose
-    matrix while the clinician baseline is at full resolution invalidates the comparison.
+    Scoring GA angles on a down-sampled dose matrix while the clinician baseline is at
+    full resolution would invalidate the comparison.
     The same applies between the curves and the table printed beside them.
     """
     for name in PLANS:
@@ -498,8 +497,8 @@ def page_table(pdf, criteria, raw, patient, downsampled, criteria_path):
     for label, get, fmt in (
             ("PTV D95 (target coverage)", lambda n: raw[n].get("PTV_D95_Gy"), "{:.2f}"),
             ("Objective value (search signal)", lambda n: raw[n].get("objective"), "{:.2f}"),
-            # Pre-2026-08-26 bundles timed the whole pipeline under this key, so the row
-            # says which of the two it is rather than calling both a solve time.
+            # Older bundles timed the whole pipeline under this key (see timing.py), so
+            # the label says which kind of time this is.
             (timing_label(raw[PLANS[0]]), lambda n: raw[n].get("solve_time_s"), "{:.0f} s")):
         y -= step
         fig.text(label_x, y, label, fontsize=8.5, color=MUTED, va="center")
