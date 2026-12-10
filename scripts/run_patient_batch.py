@@ -7,6 +7,7 @@ solves also resume from the ignored per-patient cache written by ga_bao.py.
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import sys
 import traceback
@@ -104,6 +105,33 @@ def paths(patient: str) -> dict[str, Path]:
     }
 
 
+def valid_winner(winner: list, pool: list) -> bool:
+    return (
+        all(type(beam) is int for beam in pool)
+        and len(set(pool)) == len(pool)
+        and len(winner) == PRIMARY_K
+        and all(type(beam) is int for beam in winner)
+        and len(set(winner)) == PRIMARY_K
+        and set(winner).issubset(pool)
+    )
+
+
+def finite_number(value) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def valid_ga_objectives(data: dict) -> bool:
+    history = data.get("history")
+    if not finite_number(data.get("best_fitness")) or not isinstance(history, list):
+        return False
+    if len(history) != PRIMARY_GENERATIONS:
+        return False
+    return all(isinstance(row, dict) and type(row.get("gen")) is int and row["gen"] == index
+               and finite_number(row.get("gen_best_fitness"))
+               and finite_number(row.get("overall_best_fitness"))
+               for index, row in enumerate(history))
+
+
 def ga_complete(
     path: Path,
     patient: str,
@@ -113,9 +141,8 @@ def ga_complete(
     if not path.exists():
         return False
     data = load_json(path)
-    if data is None:
+    if not isinstance(data, dict):
         return False
-    history = data.get("history")
     pool = data.get("pool")
     best_angles = data.get("best_angles")
     if not (isinstance(pool, list) and isinstance(best_angles, list)):
@@ -125,8 +152,8 @@ def ga_complete(
     return (
         data.get("patient") == patient
         and not primary_config_mismatches(data)
-        and isinstance(history, list)
-        and len(history) == PRIMARY_GENERATIONS
+        and valid_winner(best_angles, pool)
+        and valid_ga_objectives(data)
         and not dropped.intersection(pool)
         and not dropped.intersection(best_angles)
         and (expected_pool is None or set(pool) == expected_pool)
@@ -161,7 +188,7 @@ def comparison_complete(path: Path, downsampled: bool, ga_result: dict | None = 
     if not path.exists():
         return False
     data = load_json(path)
-    if data is None:
+    if not isinstance(data, dict):
         return False
     structurally_complete = (
         set(data) == {"expert", "GA"}
@@ -169,6 +196,7 @@ def comparison_complete(path: Path, downsampled: bool, ga_result: dict | None = 
         and {row.get("downsampled") for row in data.values()} == {downsampled}
         and all(isinstance(row.get("criteria"), list)
                 and len(row["criteria"]) >= 10 for row in data.values())
+        and all(finite_number(row.get("objective")) for row in data.values())
     )
     if not structurally_complete:
         return False
@@ -209,11 +237,13 @@ def validate_bundle(
     expected_pool: set[int] | None = None,
 ) -> None:
     ga = load_json(p["ga"])
-    if ga is None:
+    if not isinstance(ga, dict):
         raise RuntimeError(f"{patient}: missing or unreadable GA result")
     require_keys(ga, {"patient", "best_angles", "pool"}, f"{patient}: GA result")
     if not isinstance(ga["best_angles"], list) or not isinstance(ga["pool"], list):
         raise RuntimeError(f"{patient}: GA angles and pool must be lists")
+    if not valid_winner(ga["best_angles"], ga["pool"]):
+        raise RuntimeError(f"{patient}: GA winner must contain seven distinct candidate beams")
     if ga.get("patient") != patient:
         raise RuntimeError(f"{patient}: GA result belongs to {ga.get('patient')!r}")
     mismatches = primary_config_mismatches(ga)
@@ -226,6 +256,8 @@ def validate_bundle(
         raise RuntimeError(f"{patient}: GA result uses a different candidate pool")
     if dropped.intersection(ga["best_angles"]) or dropped.intersection(ga["pool"]):
         raise RuntimeError(f"{patient}: GA result includes a 180-degree beam")
+    if not valid_ga_objectives(ga):
+        raise RuntimeError(f"{patient}: GA objectives or generation history are incomplete or nonfinite")
 
     manifest = ga.get("protocol_manifest")
     if isinstance(manifest, dict):
@@ -260,6 +292,8 @@ def validate_bundle(
                 {"beams", "downsampled", "criteria"},
                 f"{patient}: {key} {name}",
             )
+            if not finite_number(comparison[name].get("objective")):
+                raise RuntimeError(f"{patient}: {key} {name} objective is missing or nonfinite")
         if comparison["GA"]["beams"] != ga["best_angles"]:
             raise RuntimeError(f"{patient}: {key} comparison uses a different GA winner")
         if {row["downsampled"] for row in comparison.values()} != {expected_ds}:

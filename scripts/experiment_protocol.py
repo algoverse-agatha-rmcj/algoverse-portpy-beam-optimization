@@ -10,15 +10,18 @@ import hashlib
 import importlib.metadata
 import importlib.util
 import json
+import math
+import os
 import platform
+import stat
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
 
-MANIFEST_SCHEMA = 1
-CACHE_SCHEMA = 1
+MANIFEST_SCHEMA = 2
+CACHE_SCHEMA = 2
 BATCH_SCHEMA = 1
 EXPERIMENT_ID = "portpy-lung-ga-seed0-primary-v1"
 CUSTOM_EXPERIMENT_ID = "custom-not-pooled-with-seed0-primary"
@@ -71,6 +74,70 @@ def file_sha256(path: str | Path) -> str | None:
         return digest.hexdigest()
     except OSError:
         return None
+
+
+def _input_file_state(path: Path) -> tuple[int, ...]:
+    metadata = path.lstat()
+    if not stat.S_ISREG(metadata.st_mode):
+        raise RuntimeError(f"input is not a regular file: {path}")
+    return (metadata.st_dev, metadata.st_ino, metadata.st_size,
+            metadata.st_mtime_ns, metadata.st_ctime_ns)
+
+
+def _patient_file_states(root: Path) -> dict[str, tuple[int, ...]]:
+    if root.is_symlink() or not root.is_dir():
+        raise RuntimeError(f"patient input directory is missing or linked: {root}")
+    states = {}
+
+    def unreadable(error):
+        raise error
+
+    for directory, dirs, files in os.walk(root, onerror=unreadable, followlinks=False):
+        for name in dirs:
+            if (Path(directory) / name).is_symlink():
+                raise RuntimeError(f"linked patient input directory: {Path(directory) / name}")
+        for name in files:
+            path = Path(directory) / name
+            states[path.relative_to(root).as_posix()] = _input_file_state(path)
+    if not states:
+        raise RuntimeError(f"patient input directory is empty: {root}")
+    return states
+
+
+def _verified_file_hashes(paths: dict[str, Path]) -> dict[str, dict[str, Any]]:
+    before = {name: _input_file_state(path) for name, path in paths.items()}
+    records = {}
+    for name, path in sorted(paths.items()):
+        digest = file_sha256(path)
+        if digest is None:
+            raise RuntimeError(f"cannot fingerprint input file: {path}")
+        records[name] = {"bytes": before[name][2], "sha256": digest}
+    if before != {name: _input_file_state(path) for name, path in paths.items()}:
+        raise RuntimeError("input files changed while fingerprinting; do not reuse this snapshot")
+    return records
+
+
+def patient_input_files(root: Path) -> dict[str, dict[str, Any]]:
+    """Hash the full regular-file tree, refusing detected drift during the scan."""
+    before = _patient_file_states(root)
+    records = _verified_file_hashes({name: root / name for name in before})
+    if before != _patient_file_states(root):
+        raise RuntimeError("patient file set changed while fingerprinting")
+    return records
+
+
+def _portpy_config_paths(protocol_name: str) -> dict[str, Path]:
+    if not protocol_name or Path(protocol_name).name != protocol_name:
+        raise ValueError("protocol name must be a single file-name component")
+    spec = importlib.util.find_spec("portpy")
+    if spec is None or not spec.submodule_search_locations:
+        raise RuntimeError("PortPy installation is required to fingerprint solve configuration")
+    root = Path(next(iter(spec.submodule_search_locations)))
+    relative = (
+        f"config_files/clinical_criteria/Default/{protocol_name}.json",
+        f"config_files/optimization_params/optimization_params_{protocol_name}.json",
+    )
+    return {name: root / name for name in relative}
 
 
 def downsample_dimensions(
@@ -196,6 +263,11 @@ def _portpy_source_hashes() -> dict[str, str | None]:
     files = (
         "photon/influence_matrix.py",
         "photon/optimization.py",
+        "photon/data_explorer.py",
+        "photon/clinical_criteria.py",
+        "photon/beam.py",
+        "photon/structures.py",
+        "photon/ct.py",
     )
     return {relative: file_sha256(package_root / relative) for relative in files}
 
@@ -237,6 +309,8 @@ def build_run_manifest(
     repo_root: str | Path,
     data_dir: str | Path,
 ) -> dict[str, Any]:
+    if Path(patient).name != patient or patient in (".", ".."):
+        raise ValueError("patient must be a single directory-name component")
     pool = [int(value) for value in candidate_pool]
     planner = [int(value) for value in clinician_beams]
     provenance = code_provenance(repo_root)
@@ -245,6 +319,10 @@ def build_run_manifest(
         for beam_id in sorted(angle_map)
     }
     data_root = Path(data_dir)
+    patient_files = patient_input_files(data_root / patient)
+    if "PlannerBeams.json" not in patient_files:
+        raise RuntimeError("patient inputs have no PlannerBeams.json")
+    config_files = _verified_file_hashes(_portpy_config_paths(config["protocol_name"]))
     scientific_sha = fingerprint(config)
     manifest = {
         "manifest_schema": MANIFEST_SCHEMA,
@@ -264,8 +342,12 @@ def build_run_manifest(
         ],
         "input_provenance": {
             "dataset": "PortPy-Project/PortPy_Dataset",
-            "planner_beams_sha256": file_sha256(data_root / patient / "PlannerBeams.json"),
+            "planner_beams_sha256": patient_files["PlannerBeams.json"]["sha256"],
             "beam_metadata_sha256": fingerprint(beam_metadata),
+            "patient_files": patient_files,
+            "patient_files_sha256": fingerprint(patient_files),
+            "portpy_config_files": config_files,
+            "portpy_config_files_sha256": fingerprint(config_files),
         },
         "code_provenance": provenance,
         "analysis_policy": {
@@ -281,13 +363,19 @@ def build_run_manifest(
     }
     manifest["cache_identity"] = {
         "patient": patient,
+        "beam_count": config["beam_count"],
+        "candidate_pool": pool,
         "scientific_config_sha256": scientific_sha,
         "candidate_pool_sha256": fingerprint(manifest["candidate_pool"]),
         "clinician_beams_sha256": fingerprint(manifest["clinician_beams"]),
         "beam_metadata_sha256": manifest["input_provenance"]["beam_metadata_sha256"],
         "planner_beams_sha256": manifest["input_provenance"]["planner_beams_sha256"],
+        "patient_files_sha256": manifest["input_provenance"]["patient_files_sha256"],
+        "portpy_config_files_sha256": manifest["input_provenance"]["portpy_config_files_sha256"],
         "ga_source_bundle_sha256": provenance["ga_source_bundle_sha256"],
         "portpy_version": provenance["packages"]["portpy"],
+        "python_version": provenance["python_version"],
+        "package_versions": provenance["packages"],
         "portpy_source_bundle_sha256": provenance["portpy_source_bundle_sha256"],
     }
     manifest["cache_identity_sha256"] = fingerprint(manifest["cache_identity"])
@@ -318,6 +406,32 @@ def validated_cache_entries(payload: Any, expected_identity: dict[str, Any]) -> 
     entries = payload.get("entries")
     if not isinstance(entries, list):
         raise RuntimeError("GA cache entries are incomplete or unreadable")
+    pool = expected_identity.get("candidate_pool")
+    beam_count = expected_identity.get("beam_count")
+    if (not isinstance(pool, list) or not pool or any(type(beam) is not int for beam in pool)
+            or len(set(pool)) != len(pool) or type(beam_count) is not int
+            or not 0 < beam_count <= len(pool)):
+        raise RuntimeError("GA cache identity has no valid beam domain")
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise RuntimeError("invalid GA cache entry")
+        beams = entry.get("beams")
+        if (not isinstance(beams, list) or len(beams) != beam_count
+                or any(type(beam) is not int for beam in beams)
+                or len(set(beams)) != beam_count or not set(beams) <= set(pool)):
+            raise RuntimeError("invalid GA cache beam set")
+        key = frozenset(beams)
+        if key in seen:
+            raise RuntimeError("duplicate GA cache beam set")
+        seen.add(key)
+        score = entry.get("score")
+        if type(score) not in (int, float) or not math.isfinite(score):
+            raise RuntimeError("invalid GA cache score")
+        if "seconds" in entry:
+            seconds = entry["seconds"]
+            if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+                raise RuntimeError("invalid GA cache solve time")
     return entries
 
 

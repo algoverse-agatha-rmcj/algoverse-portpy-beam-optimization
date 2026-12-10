@@ -106,9 +106,12 @@ python3 -m unittest discover -s tests
 The primary protocol is frozen in
 [`scripts/experiment_protocol.py`](scripts/experiment_protocol.py): 7 beams, population 20,
 40 generations, mutation rate 0.15, seed 0, 180 degrees excluded, `(6, 6, 1)` voxel and `4`
-beamlet down-sampling. Results embed patient, configuration, data, and code provenance, and
-caches are rejected if any of it differs. See [`docs/batch_protocol.md`](docs/batch_protocol.md)
-before extending the cohort.
+beamlet down-sampling. New schema-2 manifests bind cache identity to the regular files in
+the patient input tree and the installed clinical/optimization configuration bytes, as well
+as the scientific settings and code provenance. Schema-1 caches are refused rather than
+migrated. Input files must stay immutable through the solve; fingerprinting detects changes
+during its scan but does not freeze the dataset. See [`docs/batch_protocol.md`](docs/batch_protocol.md)
+for cost, compatibility and execution boundaries before extending the cohort.
 
 Further reading: [`docs/ga_bao_walkthrough.md`](docs/ga_bao_walkthrough.md) walks through
 `ga_bao.py` section by section, and [`docs/fitness_function.md`](docs/fitness_function.md)

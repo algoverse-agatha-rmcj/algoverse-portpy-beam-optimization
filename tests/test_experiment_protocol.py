@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.experiment_protocol import (
     CUSTOM_EXPERIMENT_ID,
@@ -63,6 +64,8 @@ class PrimaryProtocolTests(unittest.TestCase):
             patient_dir = root / "data" / patient
             patient_dir.mkdir(parents=True)
             (patient_dir / "PlannerBeams.json").write_text(json.dumps({"IDs": [0, 3]}))
+            solve_config = root / "synthetic-config.json"
+            solve_config.write_text("{}")
             config = scientific_config(
                 k=7,
                 population=20,
@@ -71,15 +74,17 @@ class PrimaryProtocolTests(unittest.TestCase):
                 seed=1,
                 downsampled=True,
             )
-            manifest = build_run_manifest(
-                patient=patient,
-                candidate_pool=[0, 3, 6],
-                angle_map={0: 0.0, 3: 15.0, 6: 30.0},
-                clinician_beams=[0, 3],
-                config=config,
-                repo_root=root,
-                data_dir=root / "data",
-            )
+            with patch("scripts.experiment_protocol._portpy_config_paths",
+                       return_value={"synthetic-config.json": solve_config}):
+                manifest = build_run_manifest(
+                    patient=patient,
+                    candidate_pool=list(range(7)),
+                    angle_map={beam: beam * 15.0 for beam in range(7)},
+                    clinician_beams=[0, 3],
+                    config=config,
+                    repo_root=root,
+                    data_dir=root / "data",
+                )
             self.assertEqual(manifest["experiment_id"], CUSTOM_EXPERIMENT_ID)
             self.assertNotEqual(manifest["experiment_id"], EXPERIMENT_ID)
 
@@ -101,7 +106,8 @@ class PrimaryProtocolTests(unittest.TestCase):
 
 class CacheIdentityTests(unittest.TestCase):
     def test_matching_cache_identity_round_trips(self):
-        identity = {"patient": "Lung_Patient_21", "config": "abc"}
+        identity = {"patient": "Lung_Patient_21", "config": "abc",
+                    "candidate_pool": [0, 3, 6], "beam_count": 3}
         entries = [{"beams": [0, 3, 6], "score": 12.5}]
         payload = cache_payload(identity, entries)
         self.assertEqual(validated_cache_entries(payload, identity), entries)
